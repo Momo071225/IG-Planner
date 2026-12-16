@@ -228,6 +228,7 @@
     const auth = getAuth(app);
     const db = getFirestore(app);
     const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
 
     let currentUser = null;
     let appData = {
@@ -253,11 +254,12 @@
 
     // 登入登出
     document.getElementById("btn-login").onclick = async () => {
+      const err = document.getElementById("login-error");
+      err.classList.add("hidden");
       try {
         await signInWithPopup(auth, provider);
       } catch (e) {
-        const err = document.getElementById("login-error");
-        err.textContent = "登入失敗：" + e.message;
+        err.textContent = "登入失敗（若被瀏覽器擋住彈窗，請允許彈出視窗或改用 Chrome 網址列直接開啟）：" + e.message;
         err.classList.remove("hidden");
       }
     };
@@ -483,7 +485,6 @@
     function renderGridPreview() {
       const grid = document.getElementById("grid-container");
       grid.innerHTML = "";
-      // IG 個人頁面越晚發的在越上面，因此反轉顯示未來排程
       const displayPosts = [...appData.posts].reverse();
       displayPosts.forEach((post) => {
         const cell = document.createElement("div");
@@ -662,7 +663,6 @@
         insertSelect.innerHTML += `<option value="${i}">插播在第 #${i + 1} 篇之前（${p.date || "未定"}，後面自動順延）</option>`;
       });
 
-      // 渲染快捷插入按鈕（系列 + 剪貼簿）
       const quickBar = document.getElementById("quick-insert-bar");
       quickBar.innerHTML = "";
       appData.series.forEach((sr) => {
