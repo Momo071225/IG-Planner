@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>🐻 小熊 IG 排程管家</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exifr/dist/lite.umd.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background-color: #fdf8f5; color: #4a3b32; -webkit-tap-highlight-color: transparent; }
+    .bear-card { background: #ffffff; border: 1px solid #f0e4dc; box-shadow: 0 2px 8px rgba(139, 94, 60, 0.06); }
+    .bear-btn { background-color: #8b5e3c; color: #ffffff; }
+    .bear-btn:active { background-color: #6f492d; }
+    .bear-badge { background-color: #f5ebe4; color: #8b5e3c; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="pb-24">
+
+  <!-- 登入遮罩 -->
+  <div id="login-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#fdf8f5] p-6 text-center">
+    <div class="text-6xl mb-4">🧸</div>
+    <h1 class="text-2xl font-bold text-[#5c3d28] mb-2">小熊 IG 排程管家</h1>
+    <p class="text-sm text-[#8c7365] mb-8 max-w-xs">專屬雲端同步空間，只有登入你的 Google 帳號才能檢視與編輯排程。</p>
+    <button id="btn-login" class="bear-btn px-6 py-3 rounded-full font-semibold shadow-md flex items-center gap-2 text-base">
+      <span>使用 Google 帳號登入</span>
+    </button>
+    <p id="login-error" class="text-xs text-red-500 mt-4 hidden"></p>
+  </div>
+
+  <!-- 主應用程式 -->
+  <div id="app-screen" class="hidden max-w-xl mx-auto">
+    <!-- 頂部導覽與進度 -->
+    <header class="sticky top-0 z-30 bg-[#fdf8f5]/95 backdrop-blur border-b border-[#efe2d8] px-4 py-3">
+      <div class="flex items-center justify-between mb-2">
+        <div class="flex items-center gap-2">
+          <span class="text-2xl">🧸</span>
+          <h1 class="font-bold text-lg text-[#5c3d28]">小熊排程管家</h1>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="sync-status" class="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700">已同步</span>
+          <button id="btn-logout" class="text-xs text-[#8c7365] underline">登出</button>
+        </div>
+      </div>
+
+      <!-- 相簿整理進度條 & 全域備忘 -->
+      <div class="bear-card rounded-xl p-2.5 text-xs space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-[#8b5e3c] whitespace-nowrap">📅 相簿已整理至：</span>
+          <input type="text" id="global-progress" placeholder="例：2026/06/15 賞繡球花" class="flex-1 bg-[#faf4f0] border border-[#e6d5c9] rounded px-2 py-1 text-[#4a3b32] focus:outline-none" />
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-[#8b5e3c] whitespace-nowrap">📝 總備忘錄：</span>
+          <input type="text" id="global-memo" placeholder="記錄靈感、待補拍或排程提醒..." class="flex-1 bg-[#faf4f0] border border-[#e6d5c9] rounded px-2 py-1 text-[#4a3b32] focus:outline-none" />
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-[#8c7365] pt-0.5 border-t border-[#f5ebe4]">
+          <span id="stats-summary">待發庫存：0 篇</span>
+          <button id="btn-calendar-remind" class="text-[#8b5e3c] font-medium underline">+ 加入每月排程日曆提醒</button>
+        </div>
+      </div>
+
+      <!-- 分頁切換 -->
+      <div class="grid grid-cols-3 gap-1.5 mt-2.5 bg-[#f2e6de] p-1 rounded-xl text-xs font-semibold">
+        <button data-tab="list" class="tab-btn bg-white text-[#5c3d28] py-1.5 rounded-lg shadow-sm">📋 排程清單</button>
+        <button data-tab="grid" class="tab-btn text-[#8c7365] py-1.5 rounded-lg">🔲 九宮格預覽</button>
+        <button data-tab="snippets" class="tab-btn text-[#8c7365] py-1.5 rounded-lg">✂️ 文案與系列</button>
+      </div>
+    </header>
+
+    <!-- 分頁 1：排程清單 -->
+    <main id="tab-list" class="p-4 space-y-3">
+      <div class="flex items-center justify-between text-xs text-[#8c7365] px-1">
+        <span>預設週二、四、六 20:50 自動順延</span>
+        <button id="btn-recalc" class="text-[#8b5e3c] font-semibold underline">🔄 重新校準順延日期</button>
+      </div>
+      <div id="posts-container" class="space-y-3"></div>
+    </main>
+
+    <!-- 分頁 2：九宮格預覽 -->
+    <section id="tab-grid" class="hidden p-4">
+      <p class="text-xs text-[#8c7365] mb-3 text-center">模擬 IG 個人主頁排序（最新排程在最左上角，點擊可編輯）</p>
+      <div id="grid-container" class="grid grid-cols-3 gap-1 bg-white p-1 rounded-xl border border-[#f0e4dc]"></div>
+    </section>
+
+    <!-- 分頁 3：常用文案與系列計數器 -->
+    <section id="tab-snippets" class="hidden p-4 space-y-4">
+      <!-- 系列計數器 -->
+      <div class="bear-card rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-sm text-[#5c3d28]">🔢 系列貼文自動計數器</h2>
+        <p class="text-xs text-[#8c7365]">設定系列名稱，系統會自動記住下一篇是 Part 幾，編輯貼文時可一鍵插入！</p>
+        <div class="flex gap-2">
+          <input type="text" id="new-series-name" placeholder="系列名稱，如：小熊散步日記" class="flex-1 text-xs border border-[#e6d5c9] rounded-lg px-3 py-2 bg-[#faf4f0]" />
+          <input type="number" id="new-series-num" value="1" min="1" class="w-16 text-xs border border-[#e6d5c9] rounded-lg px-2 py-2 bg-[#faf4f0] text-center" />
+          <button id="btn-add-series" class="bear-btn text-xs px-3 py-2 rounded-lg font-semibold">新增</button>
+        </div>
+        <div id="series-list" class="space-y-2"></div>
+      </div>
+
+      <!-- 固定文案剪貼簿 -->
+      <div class="bear-card rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-sm text-[#5c3d28]">📎 固定文案 / Hashtag 剪貼簿</h2>
+        <div class="space-y-2">
+          <input type="text" id="new-snip-title" placeholder="按鈕名稱（如：常用Hashtag、固定片尾）" class="w-full text-xs border border-[#e6d5c9] rounded-lg px-3 py-2 bg-[#faf4f0]" />
+          <textarea id="new-snip-text" rows="2" placeholder="輸入要儲存的固定文案內容..." class="w-full text-xs border border-[#e6d5c9] rounded-lg px-3 py-2 bg-[#faf4f0]"></textarea>
+          <button id="btn-add-snip" class="bear-btn w-full text-xs py-2 rounded-lg font-semibold">+ 儲存到剪貼簿</button>
+        </div>
+        <div id="snippets-list" class="space-y-2 pt-2"></div>
+      </div>
+    </section>
+
+    <!-- 底部新增貼文懸浮按鈕 -->
+    <div class="fixed bottom-5 right-5 z-30">
+      <button id="btn-new-post" class="bear-btn w-14 h-14 rounded-full shadow-lg flex items-center justify-center text-2xl font-bold">＋</button>
+    </div>
+  </div>
+
+  <!-- 編輯 / 新增貼文彈窗 -->
+  <div id="post-modal" class="fixed inset-0 z-40 hidden bg-black/50 flex items-end sm:items-center justify-center">
+    <div class="bg-[#fdf8f5] w-full max-w-xl max-h-[92vh] rounded-t-3xl sm:rounded-3xl overflow-y-auto p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-[#efe2d8] pb-3">
+        <h2 id="modal-title" class="font-bold text-base text-[#5c3d28]">新增排程貼文</h2>
+        <button id="btn-close-modal" class="text-sm text-[#8c7365] px-2 py-1">✕ 關閉</button>
+      </div>
+
+      <!-- 照片上傳與比例預覽 -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-bold text-[#5c3d28]">📸 貼文照片（自動讀取拍攝時間）</label>
+          <div class="flex items-center gap-1 text-[11px]">
+            <span class="text-[#8c7365]">預覽框：</span>
+            <button type="button" data-ratio="auto" class="ratio-btn px-2 py-0.5 rounded bg-[#8b5e3c] text-white">原比例</button>
+            <button type="button" data-ratio="4/5" class="ratio-btn px-2 py-0.5 rounded bg-[#f2e6de] text-[#5c3d28]">4:5</button>
+            <button type="button" data-ratio="1/1" class="ratio-btn px-2 py-0.5 rounded bg-[#f2e6de] text-[#5c3d28]">1:1</button>
+          </div>
+        </div>
+
+        <label class="block border-2 border-dashed border-[#d9c3b4] rounded-xl p-3 text-center bg-white cursor-pointer active:bg-[#faf4f0]">
+          <span class="text-xs font-semibold text-[#8b5e3c]">+ 從手機相簿選取照片（可多選）</span>
+          <input type="file" id="photo-input" accept="image/*" multiple class="hidden" />
+        </label>
+
+        <div id="photo-preview-list" class="flex gap-2.5 overflow-x-auto py-1 no-scrollbar"></div>
+      </div>
+
+      <!-- 排程日期與插播設定 -->
+      <div class="bear-card rounded-xl p-3 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-bold text-[#5c3d28]">🗓️ 排程模式</label>
+          <label class="flex items-center gap-1.5 text-xs text-[#8b5e3c] font-medium">
+            <input type="checkbox" id="post-locked" class="rounded text-[#8b5e3c]" />
+            <span>鎖定指定日期（節慶/連發不隨順延變動）</span>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <span class="text-[11px] text-[#8c7365] block mb-1">發布日期</span>
+            <input type="date" id="post-date" class="w-full text-xs border border-[#e6d5c9] rounded-lg px-2.5 py-2 bg-[#faf4f0]" />
+          </div>
+          <div>
+            <span class="text-[11px] text-[#8c7365] block mb-1">日本時間 (JST)</span>
+            <input type="time" id="post-time" value="20:50" class="w-full text-xs border border-[#e6d5c9] rounded-lg px-2.5 py-2 bg-[#faf4f0]" />
+          </div>
+        </div>
+        <div id="insert-pos-box" class="pt-1 border-t border-[#f5ebe4]">
+          <span class="text-[11px] text-[#8c7365] block mb-1">插入位置（插播時後面貼文自動順延一格）：</span>
+          <select id="post-insert-index" class="w-full text-xs border border-[#e6d5c9] rounded-lg px-2.5 py-2 bg-[#faf4f0]"></select>
+        </div>
+      </div>
+
+      <!-- 貼文文案與一鍵插入 -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-bold text-[#5c3d28]">✍️ 貼文文案</label>
+          <button type="button" id="btn-copy-caption" class="text-[11px] bear-badge px-2.5 py-0.5 rounded-full font-semibold">📋 一鍵複製文案</button>
+        </div>
+        <!-- 快捷插入列 -->
+        <div id="quick-insert-bar" class="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar"></div>
+        <textarea id="post-caption" rows="4" placeholder="寫下小熊的故事..." class="w-full text-xs border border-[#e6d5c9] rounded-xl p-3 bg-white focus:outline-none"></textarea>
+      </div>
+
+      <!-- 配樂與修圖備忘 -->
+      <div class="bear-card rounded-xl p-3 space-y-2.5">
+        <div>
+          <label class="text-xs font-bold text-[#5c3d28] block mb-1">🎵 預定 IG 配樂備忘</label>
+          <input type="text" id="post-music" placeholder="例：back number - 水平線 (副歌 01:15)" class="w-full text-xs border border-[#e6d5c9] rounded-lg px-2.5 py-1.5 bg-[#faf4f0]" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-[#5c3d28] block mb-1">🎨 發文前 IG 修圖 / 備註提醒</label>
+          <div class="flex flex-wrap gap-1.5 mb-1.5 text-[11px]">
+            <button type="button" class="edit-tag-btn bear-badge px-2 py-0.5 rounded">📐 拉水平</button>
+            <button type="button" class="edit-tag-btn bear-badge px-2 py-0.5 rounded">☀️ 調亮一點</button>
+            <button type="button" class="edit-tag-btn bear-badge px-2 py-0.5 rounded">✂️ 裁切4:5</button>
+            <button type="button" class="edit-tag-btn bear-badge px-2 py-0.5 rounded">🏷️ 標記地點</button>
+          </div>
+          <input type="text" id="post-note" placeholder="其他備註（例如：第一張要放特寫）" class="w-full text-xs border border-[#e6d5c9] rounded-lg px-2.5 py-1.5 bg-[#faf4f0]" />
+        </div>
+      </div>
+
+      <!-- 狀態與儲存按鈕 -->
+      <div class="flex items-center justify-between pt-2 gap-2">
+        <button type="button" id="btn-delete-post" class="hidden text-xs text-red-500 border border-red-200 px-3 py-2.5 rounded-xl font-semibold">刪除</button>
+        <label class="flex items-center gap-1.5 text-xs text-[#5c3d28] ml-auto mr-2">
+          <input type="checkbox" id="post-published" />
+          <span>已發佈到 IG</span>
+        </label>
+        <button type="button" id="btn-save-post" class="bear-btn px-6 py-2.5 rounded-xl font-bold text-sm shadow">儲存並同步</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase SDK -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCqt4gQN7l-4ITjZyCjRRleMXrsi4TAwcI",
+      authDomain: "meichan-ig-planner.firebaseapp.com",
+      projectId: "meichan-ig-planner",
+      storageBucket: "meichan-ig-planner.firebasestorage.app",
+      messagingSenderId: "93523688676",
+      appId: "1:93523688676:web:1764732bc43da1f15880f1"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const provider = new GoogleAuthProvider();
+
+    let currentUser = null;
+    let appData = {
+      progress: "",
+      memo: "",
+      posts: [],
+      snippets: [
+        { id: "s1", title: "常用Hashtag", text: "#小熊日常 #ぬい撮り #大阪生活 #ぬいぐるみ" }
+      ],
+      series: [
+        { id: "sr1", name: "小熊散步日記", nextNum: 1 }
+      ]
+    };
+
+    let editingPostId = null;
+    let tempPhotos = [];
+    let currentPreviewRatio = "auto";
+
+    // DOM 參照
+    const loginScreen = document.getElementById("login-screen");
+    const appScreen = document.getElementById("app-screen");
+    const syncStatus = document.getElementById("sync-status");
+
+    // 登入登出
+    document.getElementById("btn-login").onclick = async () => {
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (e) {
+        const err = document.getElementById("login-error");
+        err.textContent = "登入失敗：" + e.message;
+        err.classList.remove("hidden");
+      }
+    };
+    document.getElementById("btn-logout").onclick = () => signOut(auth);
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        currentUser = user;
+        loginScreen.classList.add("hidden");
+        appScreen.classList.remove("hidden");
+        subscribeData(user.uid);
+      } else {
+        currentUser = null;
+        loginScreen.classList.remove("hidden");
+        appScreen.classList.add("hidden");
+      }
+    });
+
+    function subscribeData(uid) {
+      const ref = doc(db, "users", uid);
+      onSnapshot(ref, (snap) => {
+        if (snap.exists()) {
+          appData = { ...appData, ...snap.data() };
+        } else {
+          saveData();
+        }
+        renderAll();
+      });
+    }
+
+    async function saveData() {
+      if (!currentUser) return;
+      syncStatus.textContent = "同步中...";
+      syncStatus.className = "text-xs px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-700";
+      try {
+        await setDoc(doc(db, "users", currentUser.uid), appData);
+        syncStatus.textContent = "已同步";
+        syncStatus.className = "text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700";
+      } catch (e) {
+        syncStatus.textContent = "同步失敗";
+        syncStatus.className = "text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700";
+        alert("儲存失敗（可能是單次照片過多超過資料庫單檔上限，建議單篇不超過8張）：" + e.message);
+      }
+    }
+
+    // 日期計算：找下一個週二(2)、四(4)、六(6)
+    function getNextSlotDate(fromDateStr, includeSameDay = false) {
+      const d = fromDateStr ? new Date(fromDateStr + "T00:00:00") : new Date();
+      if (!includeSameDay) d.setDate(d.getDate() + 1);
+      const validDays = [2, 4, 6]; // Tue, Thu, Sat
+      while (!validDays.includes(d.getDay())) {
+        d.setDate(d.getDate() + 1);
+      }
+      return formatDate(d);
+    }
+
+    function formatDate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function getWeekdayZh(dateStr) {
+      if (!dateStr) return "";
+      const days = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
+      return days[new Date(dateStr + "T00:00:00").getDay()];
+    }
+
+    // 核心順延邏輯：從指定起始日往後自動填入未鎖定且未發佈的貼文
+    function recalculateSchedule() {
+      let cursorDate = null;
+      const todayStr = formatDate(new Date());
+
+      appData.posts.forEach((post) => {
+        if (post.published) return;
+        if (post.locked && post.date) {
+          cursorDate = post.date;
+        } else {
+          if (!cursorDate) {
+            cursorDate = post.date ? post.date : getNextSlotDate(todayStr, true);
+          } else {
+            cursorDate = getNextSlotDate(cursorDate, false);
+          }
+          post.date = cursorDate;
+          if (!post.time) post.time = "20:50";
+        }
+      });
+    }
+
+    document.getElementById("btn-recalc").onclick = () => {
+      recalculateSchedule();
+      saveData();
+    };
+
+    // 頂部進度與備忘錄即時儲存
+    let metaTimer = null;
+    ["global-progress", "global-memo"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", () => {
+        appData.progress = document.getElementById("global-progress").value;
+        appData.memo = document.getElementById("global-memo").value;
+        clearTimeout(metaTimer);
+        metaTimer = setTimeout(saveData, 800);
+      });
+    });
+
+    // Google 日曆提醒產生器
+    document.getElementById("btn-calendar-remind").onclick = () => {
+      const title = encodeURIComponent("🧸 小熊 IG 排程搬運日（將下個月貼文排進 IG）");
+      const details = encodeURIComponent("打開小熊排程管家，照著排好的順序與照片拍攝時間，把下個月的貼文排進 IG 內建排程！");
+      const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&details=${details}&recur=RRULE:FREQ=MONTHLY;BYMONTHDAY=25`;
+      window.open(url, "_blank");
+    };
+
+    // 分頁切換
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          b.classList.remove("bg-white", "text-[#5c3d28]", "shadow-sm");
+          b.classList.add("text-[#8c7365]");
+        });
+        btn.classList.add("bg-white", "text-[#5c3d28]", "shadow-sm");
+        btn.classList.remove("text-[#8c7365]");
+
+        const tab = btn.dataset.tab;
+        ["list", "grid", "snippets"].forEach((t) => {
+          document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+        });
+      };
+    });
+
+    // 畫面渲染
+    function renderAll() {
+      document.getElementById("global-progress").value = appData.progress || "";
+      document.getElementById("global-memo").value = appData.memo || "";
+
+      const unpublished = appData.posts.filter((p) => !p.published);
+      const lastDate = unpublished.length ? unpublished[unpublished.length - 1].date : "無";
+      document.getElementById("stats-summary").textContent = `待發庫存：${unpublished.length} 篇（已排至 ${lastDate}）`;
+
+      renderPostsList();
+      renderGridPreview();
+      renderSnippetsAndSeries();
+    }
+
+    function renderPostsList() {
+      const container = document.getElementById("posts-container");
+      container.innerHTML = "";
+      if (!appData.posts.length) {
+        container.innerHTML = `<div class="text-center py-12 text-xs text-[#8c7365]">還沒有排程貼文，點擊右下角「＋」開始整理小熊照片吧！</div>`;
+        return;
+      }
+
+      appData.posts.forEach((post, idx) => {
+        const card = document.createElement("div");
+        card.className = `bear-card rounded-2xl p-3.5 space-y-2.5 ${post.published ? "opacity-55" : ""}`;
+
+        const firstPhoto = post.photos && post.photos.length ? post.photos[0] : null;
+        const photoCount = post.photos ? post.photos.length : 0;
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-xs font-bold px-2 py-0.5 rounded-md ${post.locked ? "bg-amber-100 text-amber-800" : "bear-badge"}">
+                ${post.locked ? "📌 指定" : `#${idx + 1}`} ${post.date || "未定"} (${getWeekdayZh(post.date)}) ${post.time || "20:50"}
+              </span>
+              ${post.published ? `<span class="text-[11px] bg-gray-200 text-gray-600 px-2 py-0.5 rounded">已發佈</span>` : ""}
+            </div>
+            <div class="flex items-center gap-1">
+              ${idx > 0 ? `<button data-move="-1" class="move-btn text-xs px-1.5 py-0.5 bg-[#faf4f0] rounded border border-[#e6d5c9]">↑</button>` : ""}
+              ${idx < appData.posts.length - 1 ? `<button data-move="1" class="move-btn text-xs px-1.5 py-0.5 bg-[#faf4f0] rounded border border-[#e6d5c9]">↓</button>` : ""}
+              <button class="edit-btn text-xs text-[#8b5e3c] font-semibold px-2 py-0.5">編輯</button>
+            </div>
+          </div>
+
+          <div class="flex gap-3">
+            ${firstPhoto ? `
+              <div class="relative w-20 h-24 rounded-xl overflow-hidden bg-[#f5ebe4] flex-shrink-0 border border-[#efe2d8]">
+                <img src="${firstPhoto.dataUrl}" class="w-full h-full object-cover" />
+                ${photoCount > 1 ? `<span class="absolute bottom-1 right-1 bg-black/65 text-white text-[10px] px-1.5 rounded">1/${photoCount}</span>` : ""}
+              </div>
+            ` : `<div class="w-20 h-24 rounded-xl bg-[#faf4f0] flex items-center justify-center text-xs text-[#b59e90] flex-shrink-0">無照片</div>`}
+
+            <div class="flex-1 min-w-0 space-y-1">
+              ${firstPhoto && firstPhoto.takenAt ? `<div class="text-[11px] font-semibold text-[#8b5e3c]">📷 拍攝：${firstPhoto.takenAt}</div>` : ""}
+              <p class="text-xs text-[#4a3b32] line-clamp-2 whitespace-pre-line">${post.caption || "（尚未填寫文案）"}</p>
+              ${post.music ? `<div class="text-[11px] text-[#7a6254] truncate">🎵 ${post.music}</div>` : ""}
+              ${post.note ? `<div class="text-[11px] text-amber-700 truncate">💡 ${post.note}</div>` : ""}
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-1 border-t border-[#f5ebe4]">
+            <button class="copy-cap-btn text-[11px] bear-badge px-2.5 py-1 rounded-lg font-medium">📋 複製文案</button>
+            <button class="toggle-pub-btn text-[11px] border border-[#e6d5c9] px-2.5 py-1 rounded-lg text-[#5c3d28]">
+              ${post.published ? "標為未發佈" : "✓ 標記已發佈"}
+            </button>
+          </div>
+        `;
+
+        card.querySelector(".edit-btn").onclick = () => openModal(post.id);
+        card.querySelector(".copy-cap-btn").onclick = () => {
+          navigator.clipboard.writeText(post.caption || "");
+          alert("已複製貼文文案！");
+        };
+        card.querySelector(".toggle-pub-btn").onclick = () => {
+          post.published = !post.published;
+          saveData();
+        };
+        card.querySelectorAll(".move-btn").forEach((mBtn) => {
+          mBtn.onclick = () => {
+            const dir = Number(mBtn.dataset.move);
+            const target = idx + dir;
+            [appData.posts[idx], appData.posts[target]] = [appData.posts[target], appData.posts[idx]];
+            recalculateSchedule();
+            saveData();
+          };
+        });
+
+        container.appendChild(card);
+      });
+    }
+
+    function renderGridPreview() {
+      const grid = document.getElementById("grid-container");
+      grid.innerHTML = "";
+      // IG 個人頁面越晚發的在越上面，因此反轉顯示未來排程
+      const displayPosts = [...appData.posts].reverse();
+      displayPosts.forEach((post) => {
+        const cell = document.createElement("div");
+        cell.className = "aspect-[4/5] bg-[#faf4f0] relative overflow-hidden cursor-pointer";
+        const first = post.photos && post.photos[0];
+        cell.innerHTML = first
+          ? `<img src="${first.dataUrl}" class="w-full h-full object-cover" />
+             <span class="absolute bottom-1 left-1 bg-black/55 text-white text-[9px] px-1 rounded">${(post.date || "").slice(5)}</span>
+             ${post.photos.length > 1 ? `<span class="absolute top-1 right-1 text-white text-xs drop-shadow">📑</span>` : ""}`
+          : `<div class="w-full h-full flex items-center justify-center text-[10px] text-[#8c7365] p-1 text-center">${post.date || "無圖"}</div>`;
+        cell.onclick = () => openModal(post.id);
+        grid.appendChild(cell);
+      });
+    }
+
+    function renderSnippetsAndSeries() {
+      const sList = document.getElementById("series-list");
+      sList.innerHTML = "";
+      appData.series.forEach((sr, i) => {
+        const row = document.createElement("div");
+        row.className = "flex items-center justify-between bg-[#faf4f0] p-2.5 rounded-xl border border-[#e6d5c9] text-xs";
+        row.innerHTML = `
+          <div>
+            <span class="font-bold text-[#5c3d28]">【${sr.name}】</span>
+            <span class="text-[#8b5e3c] ml-1">下一篇：Part ${sr.nextNum}</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button class="dec-sr px-2 py-0.5 bg-white rounded border">-1</button>
+            <button class="inc-sr px-2 py-0.5 bg-white rounded border">+1</button>
+            <button class="del-sr text-red-400 px-1">✕</button>
+          </div>
+        `;
+        row.querySelector(".dec-sr").onclick = () => { if (sr.nextNum > 1) { sr.nextNum--; saveData(); } };
+        row.querySelector(".inc-sr").onclick = () => { sr.nextNum++; saveData(); };
+        row.querySelector(".del-sr").onclick = () => { appData.series.splice(i, 1); saveData(); };
+        sList.appendChild(row);
+      });
+
+      const snipList = document.getElementById("snippets-list");
+      snipList.innerHTML = "";
+      appData.snippets.forEach((sn, i) => {
+        const row = document.createElement("div");
+        row.className = "bg-[#faf4f0] p-2.5 rounded-xl border border-[#e6d5c9] text-xs space-y-1";
+        row.innerHTML = `
+          <div class="flex justify-between items-center">
+            <span class="font-bold text-[#5c3d28]">${sn.title}</span>
+            <button class="del-sn text-red-400">刪除</button>
+          </div>
+          <p class="text-[#7a6254] whitespace-pre-line">${sn.text}</p>
+        `;
+        row.querySelector(".del-sn").onclick = () => { appData.snippets.splice(i, 1); saveData(); };
+        snipList.appendChild(row);
+      });
+    }
+
+    document.getElementById("btn-add-series").onclick = () => {
+      const name = document.getElementById("new-series-name").value.trim();
+      const num = Number(document.getElementById("new-series-num").value) || 1;
+      if (!name) return;
+      appData.series.push({ id: "sr_" + Date.now(), name, nextNum: num });
+      document.getElementById("new-series-name").value = "";
+      saveData();
+    };
+
+    document.getElementById("btn-add-snip").onclick = () => {
+      const title = document.getElementById("new-snip-title").value.trim();
+      const text = document.getElementById("new-snip-text").value.trim();
+      if (!title || !text) return;
+      appData.snippets.push({ id: "sn_" + Date.now(), title, text });
+      document.getElementById("new-snip-title").value = "";
+      document.getElementById("new-snip-text").value = "";
+      saveData();
+    };
+
+    // 圖片壓縮與 EXIF 讀取
+    async function processImageFile(file) {
+      let takenAt = "";
+      try {
+        const exif = await exifr.parse(file, ["DateTimeOriginal", "CreateDate"]);
+        const dt = exif?.DateTimeOriginal || exif?.CreateDate;
+        if (dt instanceof Date && !isNaN(dt)) {
+          const y = dt.getFullYear();
+          const m = String(dt.getMonth() + 1).padStart(2, "0");
+          const d = String(dt.getDate()).padStart(2, "0");
+          const hh = String(dt.getHours()).padStart(2, "0");
+          const mm = String(dt.getMinutes()).padStart(2, "0");
+          takenAt = `${y}/${m}/${d} ${hh}:${mm}`;
+        }
+      } catch (e) {}
+
+      if (!takenAt && file.lastModified) {
+        const dt = new Date(file.lastModified);
+        takenAt = `${dt.getFullYear()}/${String(dt.getMonth() + 1).padStart(2, "0")}/${String(dt.getDate()).padStart(2, "0")} ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+      }
+
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 720;
+            let w = img.width, h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+              else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.68);
+            resolve({ dataUrl, takenAt });
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById("photo-input").onchange = async (e) => {
+      const files = Array.from(e.target.files || []);
+      for (const f of files) {
+        const item = await processImageFile(f);
+        tempPhotos.push(item);
+      }
+      e.target.value = "";
+      renderPhotoPreviews();
+    };
+
+    function renderPhotoPreviews() {
+      const list = document.getElementById("photo-preview-list");
+      list.innerHTML = "";
+      tempPhotos.forEach((p, idx) => {
+        const box = document.createElement("div");
+        box.className = "flex-shrink-0 w-28 space-y-1";
+        let aspectClass = "aspect-[4/5]";
+        if (currentPreviewRatio === "1/1") aspectClass = "aspect-square";
+        if (currentPreviewRatio === "auto") aspectClass = "h-32";
+
+        box.innerHTML = `
+          <div class="relative ${aspectClass} w-28 rounded-xl overflow-hidden bg-black/5 border border-[#e6d5c9]">
+            <img src="${p.dataUrl}" class="w-full h-full ${currentPreviewRatio === "auto" ? "object-contain" : "object-cover"}" />
+            <button type="button" class="rm-photo absolute top-1 right-1 bg-black/65 text-white w-5 h-5 rounded-full text-xs">✕</button>
+          </div>
+          <div class="text-[10px] text-[#8b5e3c] truncate text-center">${p.takenAt || "無時間資訊"}</div>
+        `;
+        box.querySelector(".rm-photo").onclick = () => {
+          tempPhotos.splice(idx, 1);
+          renderPhotoPreviews();
+        };
+        list.appendChild(box);
+      });
+    }
+
+    document.querySelectorAll(".ratio-btn").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".ratio-btn").forEach((b) => {
+          b.className = "ratio-btn px-2 py-0.5 rounded bg-[#f2e6de] text-[#5c3d28]";
+        });
+        btn.className = "ratio-btn px-2 py-0.5 rounded bg-[#8b5e3c] text-white";
+        currentPreviewRatio = btn.dataset.ratio;
+        renderPhotoPreviews();
+      };
+    });
+
+    // 彈窗開啟與儲存
+    const modal = document.getElementById("post-modal");
+    document.getElementById("btn-new-post").onclick = () => openModal(null);
+    document.getElementById("btn-close-modal").onclick = () => modal.classList.add("hidden");
+
+    function openModal(postId) {
+      editingPostId = postId;
+      const insertSelect = document.getElementById("post-insert-index");
+      insertSelect.innerHTML = `<option value="${appData.posts.length}">排在最後面（自動接續下一個二/四/六）</option>`;
+      appData.posts.forEach((p, i) => {
+        insertSelect.innerHTML += `<option value="${i}">插播在第 #${i + 1} 篇之前（${p.date || "未定"}，後面自動順延）</option>`;
+      });
+
+      // 渲染快捷插入按鈕（系列 + 剪貼簿）
+      const quickBar = document.getElementById("quick-insert-bar");
+      quickBar.innerHTML = "";
+      appData.series.forEach((sr) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "flex-shrink-0 text-[11px] bg-amber-100 text-amber-900 px-2.5 py-1 rounded-full font-semibold";
+        b.textContent = `+ 【${sr.name} Part ${sr.nextNum}】`;
+        b.onclick = () => {
+          const cap = document.getElementById("post-caption");
+          cap.value = `【${sr.name} Part ${sr.nextNum}】\n` + cap.value;
+          sr.nextNum++;
+          renderSnippetsAndSeries();
+        };
+        quickBar.appendChild(b);
+      });
+      appData.snippets.forEach((sn) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "flex-shrink-0 text-[11px] bear-badge px-2.5 py-1 rounded-full font-medium";
+        b.textContent = `+ ${sn.title}`;
+        b.onclick = () => {
+          const cap = document.getElementById("post-caption");
+          cap.value = (cap.value ? cap.value + "\n\n" : "") + sn.text;
+        };
+        quickBar.appendChild(b);
+      });
+
+      if (postId) {
+        const post = appData.posts.find((p) => p.id === postId);
+        document.getElementById("modal-title").textContent = "編輯排程貼文";
+        document.getElementById("insert-pos-box").classList.add("hidden");
+        document.getElementById("btn-delete-post").classList.remove("hidden");
+        tempPhotos = JSON.parse(JSON.stringify(post.photos || []));
+        document.getElementById("post-locked").checked = !!post.locked;
+        document.getElementById("post-date").value = post.date || "";
+        document.getElementById("post-time").value = post.time || "20:50";
+        document.getElementById("post-caption").value = post.caption || "";
+        document.getElementById("post-music").value = post.music || "";
+        document.getElementById("post-note").value = post.note || "";
+        document.getElementById("post-published").checked = !!post.published;
+      } else {
+        document.getElementById("modal-title").textContent = "新增排程貼文";
+        document.getElementById("insert-pos-box").classList.remove("hidden");
+        document.getElementById("btn-delete-post").classList.add("hidden");
+        tempPhotos = [];
+        document.getElementById("post-locked").checked = false;
+        const lastUnpub = [...appData.posts].reverse().find((p) => !p.published && p.date);
+        document.getElementById("post-date").value = lastUnpub ? getNextSlotDate(lastUnpub.date, false) : getNextSlotDate(formatDate(new Date()), true);
+        document.getElementById("post-time").value = "20:50";
+        document.getElementById("post-caption").value = "";
+        document.getElementById("post-music").value = "";
+        document.getElementById("post-note").value = "";
+        document.getElementById("post-published").checked = false;
+      }
+
+      renderPhotoPreviews();
+      modal.classList.remove("hidden");
+    }
+
+    document.querySelectorAll(".edit-tag-btn").forEach((btn) => {
+      btn.onclick = () => {
+        const note = document.getElementById("post-note");
+        note.value = (note.value ? note.value + " " : "") + btn.textContent;
+      };
+    });
+
+    document.getElementById("btn-copy-caption").onclick = () => {
+      navigator.clipboard.writeText(document.getElementById("post-caption").value);
+      alert("已複製文案！");
+    };
+
+    document.getElementById("btn-save-post").onclick = () => {
+      const data = {
+        id: editingPostId || "post_" + Date.now(),
+        photos: tempPhotos,
+        locked: document.getElementById("post-locked").checked,
+        date: document.getElementById("post-date").value,
+        time: document.getElementById("post-time").value || "20:50",
+        caption: document.getElementById("post-caption").value,
+        music: document.getElementById("post-music").value,
+        note: document.getElementById("post-note").value,
+        published: document.getElementById("post-published").checked
+      };
+
+      if (editingPostId) {
+        const idx = appData.posts.findIndex((p) => p.id === editingPostId);
+        if (idx !== -1) appData.posts[idx] = data;
+      } else {
+        const insertIdx = Number(document.getElementById("post-insert-index").value);
+        appData.posts.splice(insertIdx, 0, data);
+      }
+
+      recalculateSchedule();
+      saveData();
+      modal.classList.add("hidden");
+    };
+
+    document.getElementById("btn-delete-post").onclick = () => {
+      if (!confirm("確定要刪除這篇排程嗎？")) return;
+      appData.posts = appData.posts.filter((p) => p.id !== editingPostId);
+      recalculateSchedule();
+      saveData();
+      modal.classList.add("hidden");
+    };
+  </script>
+</body>
+</html>
